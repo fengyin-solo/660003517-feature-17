@@ -43,9 +43,27 @@
           <h3 class="text-sm font-bold text-slate-400 mb-3">查询解析结果</h3>
           <div class="grid grid-cols-4 gap-3 text-sm mb-4">
             <div class="bg-slate-900 rounded p-2 text-center"><div class="text-xs text-slate-500 mb-1">类型</div><div class="text-cyan-400 font-bold">{{ store.parsed.type }}</div></div>
-            <div class="bg-slate-900 rounded p-2 text-center"><div class="text-xs text-slate-500 mb-1">复杂度</div><div class="font-bold" :class="store.complexityLabel.color">{{ store.complexityLabel.label }}</div></div>
+            <div class="bg-slate-900 rounded p-2 text-center"><div class="text-xs text-slate-500 mb-1">复杂度</div><div class="font-bold" :class="store.complexityLabel.color">{{ store.complexityLabel.label }} {{ store.parsed.complexity }}</div></div>
             <div class="bg-slate-900 rounded p-2 text-center"><div class="text-xs text-slate-500 mb-1">JOIN数</div><div class="text-orange-400 font-bold">{{ store.parsed.joins.length }}</div></div>
             <div class="bg-slate-900 rounded p-2 text-center"><div class="text-xs text-slate-500 mb-1">预估行数</div><div class="text-purple-400 font-bold">{{ store.parsed.estimatedCost }}</div></div>
+          </div>
+          <div class="mb-4">
+            <div class="text-xs text-slate-500 mb-1.5">评分构成（各项分值相加 = {{ store.parsed.complexity }} 分）</div>
+            <div v-if="store.parsed.complexityBreakdown.length" class="space-y-1">
+              <div v-for="(f, i) in store.parsed.complexityBreakdown" :key="i"
+                :class="['flex items-center gap-2 rounded border px-2 py-1 text-xs', isTopFactor(f) ? 'border-red-700/60 bg-red-900/20' : 'border-slate-700 bg-slate-900/60']">
+                <span class="w-24 shrink-0 font-bold" :class="factorColor(f.key)">{{ f.label }}</span>
+                <div class="flex-1 min-w-0">
+                  <div v-if="f.detail" class="font-mono text-slate-400 truncate" :title="f.detail">{{ f.detail }}</div>
+                  <div class="h-1 mt-0.5 rounded bg-slate-700 overflow-hidden">
+                    <div class="h-full rounded" :style="{ width: factorBarWidth(f.points) + '%', background: factorHex(f.key) }"></div>
+                  </div>
+                </div>
+                <span class="shrink-0 font-bold tabular-nums" :class="isTopFactor(f) ? 'text-red-400' : 'text-slate-300'">+{{ f.points }}</span>
+                <span v-if="isTopFactor(f)" class="shrink-0 text-red-400" title="拉高分数的主要因素">🔥</span>
+              </div>
+            </div>
+            <div v-else class="text-xs text-slate-500 bg-slate-900/60 border border-slate-700 rounded p-2">未解析出会增加复杂度的结构，评分为 0</div>
           </div>
           <div v-if="store.parsed.suggestions.length" class="space-y-1">
             <div class="text-xs text-slate-500 mb-1">优化建议</div>
@@ -75,9 +93,30 @@
 <script setup lang="ts">
 import { ref, watch, onMounted, defineComponent, h } from 'vue'
 import { useSQLStore, SQL_TEMPLATES, SCHEMA_TABLES } from './store/sql'
+import type { ComplexityFactor } from './store/sql'
 
 const store = useSQLStore()
 const erCanvasRef = ref<HTMLCanvasElement | null>(null)
+
+const FACTOR_COLORS: Record<ComplexityFactor['key'], { text: string; hex: string }> = {
+  table: { text: 'text-blue-400', hex: '#60a5fa' },
+  join: { text: 'text-orange-400', hex: '#f97316' },
+  where: { text: 'text-cyan-400', hex: '#06b6d4' },
+  order: { text: 'text-purple-400', hex: '#a855f7' },
+  distinct: { text: 'text-red-400', hex: '#ef4444' },
+  having: { text: 'text-yellow-400', hex: '#eab308' },
+}
+
+function factorColor(key: ComplexityFactor['key']) { return FACTOR_COLORS[key].text }
+function factorHex(key: ComplexityFactor['key']) { return FACTOR_COLORS[key].hex }
+function factorBarWidth(points: number) {
+  const max = Math.max(1, ...(store.parsed?.complexityBreakdown.map(f => f.points) || []))
+  return Math.round((points / max) * 100)
+}
+function isTopFactor(f: ComplexityFactor) {
+  const breakdown = store.parsed?.complexityBreakdown || []
+  return breakdown.length > 0 && f.points === breakdown[0].points
+}
 
 const PlanNode = defineComponent({
   props: { node: Object, depth: Number },
